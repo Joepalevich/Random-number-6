@@ -111,6 +111,7 @@ import com.example.ui.theme.VaultSurfaceElevated
 import com.example.ui.viewmodel.AdminViewModel
 import com.example.ui.viewmodel.PlayerViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -142,8 +143,12 @@ private object AdminRoutes {
 
 @Composable
 fun Random6Root() {
-    val auth = Firebase.auth
     val context = LocalContext.current
+    if (FirebaseApp.getApps(context).isEmpty()) {
+        FirebaseSetupRequiredScreen()
+        return
+    }
+    val auth = Firebase.auth
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
 
@@ -173,6 +178,32 @@ fun Random6Root() {
                 onSignOut = {
                     signOutUser(credentialManager, scope)
                 }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FirebaseSetupRequiredScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(VaultBlack)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "RANDOM 6 belum terhubung",
+                style = MaterialTheme.typography.titleLarge,
+                color = CyberRed
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Aplikasi sudah terpasang, tetapi layanan Firebase belum dikonfigurasi. " +
+                    "Hubungkan proyek Firebase dan tambahkan file google-services.json " +
+                    "agar login Google dan penyimpanan data dapat digunakan.",
+                color = TextSecondary
             )
         }
     }
