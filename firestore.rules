@@ -1,0 +1,529 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isPrimaryOwnerEmail() {
+      return isSignedIn() &&
+        request.auth.token.email == 'jokkoo917@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isPrimaryOwnerEmail() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidDigitsList(digits) {
+      return digits is list &&
+        digits.size() == 6 &&
+        digits[0] is int && digits[0] >= 0 && digits[0] <= 9 &&
+        digits[1] is int && digits[1] >= 0 && digits[1] <= 9 &&
+        digits[2] is int && digits[2] >= 0 && digits[2] <= 9 &&
+        digits[3] is int && digits[3] >= 0 && digits[3] <= 9 &&
+        digits[4] is int && digits[4] >= 0 && digits[4] <= 9 &&
+        digits[5] is int && digits[5] >= 0 && digits[5] <= 9;
+    }
+
+    // 1. Users (Private identity & role)
+    function isValidUser(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24 &&
+        data.username is string && data.username.size() >= 3 && data.username.size() <= 32 &&
+        data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 24 &&
+        data.role in ['player', 'admin'] &&
+        data.accountStatus in ['active', 'suspended'] &&
+        data.profileCompleted is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().keys().hasAll(['userId', 'email', 'fullName', 'phone', 'username', 'memberCode', 'role', 'accountStatus', 'profileCompleted', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'fullName', 'phone', 'username', 'memberCode', 'role', 'accountStatus', 'profileCompleted', 'createdAt', 'updatedAt']) &&
+        isValidUser(incoming()) &&
+        incoming().userId == userId &&
+        incoming().accountStatus == 'active' &&
+        (incoming().role == 'player' || (isAdmin() && incoming().role == 'admin'));
+
+      allow update: if isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().accountStatus == existing().accountStatus &&
+            incoming().memberCode == existing().memberCode &&
+            incoming().email == existing().email &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'username', 'profileCompleted', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 2. Members (Non-PII directory for transparent arisan)
+    function isValidMember(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 24 &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.username is string && data.username.size() >= 3 && data.username.size() <= 32 &&
+        data.accountStatus in ['active', 'suspended'] &&
+        data.joinedAt is timestamp && data.joinedAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /members/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isValidId(userId) &&
+        (isOwner(userId) || isAdmin()) &&
+        incoming().keys().hasAll(['userId', 'memberCode', 'displayName', 'username', 'accountStatus', 'joinedAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'memberCode', 'displayName', 'username', 'accountStatus', 'joinedAt', 'updatedAt']) &&
+        isValidMember(incoming()) &&
+        incoming().userId == userId &&
+        incoming().accountStatus == 'active';
+
+      allow update: if isValidId(userId) &&
+        isValidMember(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().joinedAt == existing().joinedAt && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().memberCode == existing().memberCode &&
+            incoming().accountStatus == existing().accountStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 3. EwalletAccounts (Strict PII: owner + Admin only)
+    function isValidEwalletAccount(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.ewalletType in ['DANA', 'GoPay', 'OVO', 'ShopeePay', 'Lainnya'] &&
+        data.ewalletNumber is string && data.ewalletNumber.size() >= 6 && data.ewalletNumber.size() <= 30 &&
+        data.accountHolderName is string && data.accountHolderName.size() >= 2 && data.accountHolderName.size() <= 100 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /ewalletAccounts/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().keys().hasAll(['userId', 'ewalletType', 'ewalletNumber', 'accountHolderName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'ewalletType', 'ewalletNumber', 'accountHolderName', 'createdAt', 'updatedAt']) &&
+        isValidEwalletAccount(incoming()) &&
+        incoming().userId == userId;
+
+      allow update: if isValidId(userId) &&
+        (isOwner(userId) || isAdmin()) &&
+        isValidEwalletAccount(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['ewalletType', 'ewalletNumber', 'accountHolderName', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 4. Deposits (Player creates pending; Admin verifies; Player marks codeUsed atomically)
+    function isValidDeposit(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 24 &&
+        data.playerName is string && data.playerName.size() >= 2 && data.playerName.size() <= 100 &&
+        data.amount is int && data.amount >= 1000 && data.amount <= 1000000000 &&
+        data.paymentTarget is string && data.paymentTarget.size() >= 3 && data.paymentTarget.size() <= 120 &&
+        data.referenceNumber is string && data.referenceNumber.size() >= 3 && data.referenceNumber.size() <= 80 &&
+        data.paymentDate is string && data.paymentDate.size() >= 4 && data.paymentDate.size() <= 40 &&
+        data.status in ['pending', 'confirmed', 'rejected'] &&
+        data.hasProof is bool &&
+        data.codeUsed is bool &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+        (!('verifiedBy' in data) || (data.verifiedBy is string && data.verifiedBy.size() <= 128)) &&
+        (!('verifiedAt' in data) || (data.verifiedAt is timestamp && data.verifiedAt <= request.time)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /deposits/{depositId} {
+      allow get: if isValidId(depositId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isValidId(depositId) &&
+        isSignedIn() &&
+        incoming().keys().hasAll(['userId', 'memberCode', 'playerName', 'amount', 'paymentTarget', 'referenceNumber', 'paymentDate', 'status', 'hasProof', 'codeUsed', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'memberCode', 'playerName', 'amount', 'paymentTarget', 'referenceNumber', 'paymentDate', 'status', 'hasProof', 'codeUsed', 'createdAt', 'updatedAt']) &&
+        isValidDeposit(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().codeUsed == false;
+
+      allow update: if isValidId(depositId) &&
+        isSignedIn() &&
+        isValidDeposit(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().amount == existing().amount &&
+        incoming().memberCode == existing().memberCode &&
+        incoming().createdAt == existing().createdAt && (
+          // Admin verification of pending deposit
+          (
+            isAdmin() &&
+            existing().status == 'pending' &&
+            incoming().status in ['confirmed', 'rejected'] &&
+            incoming().codeUsed == existing().codeUsed &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'verifiedBy', 'verifiedAt', 'updatedAt'])
+          ) ||
+          // Player consumes confirmed deposit slot for RANDOM 6 submission
+          (
+            existing().userId == request.auth.uid &&
+            existing().status == 'confirmed' &&
+            existing().codeUsed == false &&
+            incoming().codeUsed == true &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['codeUsed', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 5. DepositProofs (Compressed JPEG transfer proof)
+    function isValidDepositProof(data) {
+      return data.depositId is string && isValidId(data.depositId) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.imageBase64 is string && data.imageBase64.size() >= 10 && data.imageBase64.size() <= 450000 &&
+        data.mimeType in ['image/jpeg', 'image/png'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /depositProofs/{depositId} {
+      allow get: if isValidId(depositId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isValidId(depositId) &&
+        isSignedIn() &&
+        incoming().keys().hasAll(['depositId', 'userId', 'imageBase64', 'mimeType', 'createdAt']) &&
+        incoming().keys().hasOnly(['depositId', 'userId', 'imageBase64', 'mimeType', 'createdAt']) &&
+        isValidDepositProof(incoming()) &&
+        incoming().depositId == depositId &&
+        incoming().userId == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // 6. SubmittedCodes (Atomic with deposit codeUsed flip)
+    function isValidSubmittedCode(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 24 &&
+        data.playerName is string && data.playerName.size() >= 2 && data.playerName.size() <= 100 &&
+        data.depositId is string && isValidId(data.depositId) &&
+        isValidDigitsList(data.digits) &&
+        data.codeDisplay is string && data.codeDisplay.matches('^[0-9]{6}$') &&
+        data.submittedAt is timestamp && data.submittedAt <= request.time;
+    }
+
+    match /submittedCodes/{codeId} {
+      allow get: if isValidId(codeId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isValidId(codeId) &&
+        isSignedIn() &&
+        incoming().keys().hasAll(['userId', 'memberCode', 'playerName', 'depositId', 'digits', 'codeDisplay', 'submittedAt']) &&
+        incoming().keys().hasOnly(['userId', 'memberCode', 'playerName', 'depositId', 'digits', 'codeDisplay', 'submittedAt']) &&
+        isValidSubmittedCode(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        get(/databases/$(database)/documents/deposits/$(incoming().depositId)).data.userId == request.auth.uid &&
+        get(/databases/$(database)/documents/deposits/$(incoming().depositId)).data.status == 'confirmed' &&
+        get(/databases/$(database)/documents/deposits/$(incoming().depositId)).data.codeUsed == false &&
+        getAfter(/databases/$(database)/documents/deposits/$(incoming().depositId)).data.codeUsed == true;
+
+      allow update, delete: if false;
+    }
+
+    // 7. RandomHistory (Admin entertainment random machine)
+    function isValidRandomHistory(data) {
+      return isValidDigitsList(data.digits) &&
+        data.codeDisplay is string && data.codeDisplay.matches('^[0-9]{6}$') &&
+        data.generatedByUid is string && isValidId(data.generatedByUid) &&
+        data.generatedByName is string && data.generatedByName.size() >= 2 && data.generatedByName.size() <= 100 &&
+        data.note is string && data.note.size() <= 200 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /randomHistory/{randomId} {
+      allow get: if isValidId(randomId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isValidId(randomId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['digits', 'codeDisplay', 'generatedByUid', 'generatedByName', 'note', 'createdAt']) &&
+        incoming().keys().hasOnly(['digits', 'codeDisplay', 'generatedByUid', 'generatedByName', 'note', 'createdAt']) &&
+        isValidRandomHistory(incoming()) &&
+        incoming().generatedByUid == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // 8. SavingsBalances (Player cannot modify totalSavings; only Admin increments or Player consumes 1 slot)
+    function isValidSavingsBalance(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 24 &&
+        data.totalSavings is int && data.totalSavings >= 0 &&
+        data.confirmedDepositCount is int && data.confirmedDepositCount >= 0 &&
+        data.availableCodeSlots is int && data.availableCodeSlots >= 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /savingsBalances/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'memberCode', 'totalSavings', 'confirmedDepositCount', 'availableCodeSlots', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'memberCode', 'totalSavings', 'confirmedDepositCount', 'availableCodeSlots', 'createdAt', 'updatedAt']) &&
+        isValidSavingsBalance(incoming()) && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().userId == userId &&
+            incoming().totalSavings == 0 &&
+            incoming().confirmedDepositCount == 0 &&
+            incoming().availableCodeSlots == 0
+          )
+        );
+
+      allow update: if isValidId(userId) &&
+        isValidSavingsBalance(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().totalSavings == existing().totalSavings &&
+            incoming().confirmedDepositCount == existing().confirmedDepositCount &&
+            incoming().memberCode == existing().memberCode &&
+            incoming().availableCodeSlots == existing().availableCodeSlots - 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['availableCodeSlots', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 9. ArisanSchedule (Transparent community schedule; Admin-managed)
+    function isValidArisanSchedule(data) {
+      return data.periodNumber is int && data.periodNumber >= 1 && data.periodNumber <= 10000 &&
+        data.userId is string && isValidId(data.userId) &&
+        data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 24 &&
+        data.playerName is string && data.playerName.size() >= 2 && data.playerName.size() <= 100 &&
+        data.turnOrder is int && data.turnOrder >= 1 && data.turnOrder <= 10000 &&
+        data.scheduledDate is string && data.scheduledDate.size() >= 4 && data.scheduledDate.size() <= 40 &&
+        data.payoutAmount is int && data.payoutAmount >= 0 && data.payoutAmount <= 1000000000 &&
+        data.hasReceived is bool &&
+        data.status in ['scheduled', 'disbursed', 'skipped'] &&
+        data.updatedBy is string && data.updatedBy.size() >= 2 && data.updatedBy.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /arisanSchedule/{scheduleId} {
+      allow get: if isValidId(scheduleId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isValidId(scheduleId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['periodNumber', 'userId', 'memberCode', 'playerName', 'turnOrder', 'scheduledDate', 'payoutAmount', 'hasReceived', 'status', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['periodNumber', 'userId', 'memberCode', 'playerName', 'turnOrder', 'scheduledDate', 'payoutAmount', 'hasReceived', 'status', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidArisanSchedule(incoming());
+
+      allow update: if isValidId(scheduleId) &&
+        isAdmin() &&
+        isValidArisanSchedule(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if isValidId(scheduleId) && isAdmin();
+    }
+
+    // 10. Announcements (Drafts hidden from Players; corrections transparently logged)
+    function isValidAnnouncement(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.recipientUserId is string && isValidId(data.recipientUserId) &&
+        data.recipientName is string && data.recipientName.size() >= 2 && data.recipientName.size() <= 100 &&
+        data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 24 &&
+        data.payoutAmount is int && data.payoutAmount >= 0 && data.payoutAmount <= 1000000000 &&
+        data.announcementDate is string && data.announcementDate.size() >= 4 && data.announcementDate.size() <= 40 &&
+        data.payoutStatus in ['Dijadwalkan', 'Diproses', 'Sudah Cair'] &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.status in ['draft', 'published'] &&
+        data.hasCorrection is bool &&
+        data.correctionCount is int && data.correctionCount >= 0 && data.correctionCount <= 100 &&
+        data.revisions is list && data.revisions.size() <= 20 && (data.revisions.size() == 0 || data.revisions[0] is string) &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        (!('publishedAt' in data) || (data.publishedAt is timestamp && data.publishedAt <= request.time)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (isAdmin() || (isSignedIn() && existing().status == 'published'));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.status == 'published');
+
+      allow create: if isValidId(announcementId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['title', 'recipientUserId', 'recipientName', 'memberCode', 'payoutAmount', 'announcementDate', 'payoutStatus', 'notes', 'status', 'hasCorrection', 'correctionCount', 'revisions', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['title', 'recipientUserId', 'recipientName', 'memberCode', 'payoutAmount', 'announcementDate', 'payoutStatus', 'notes', 'status', 'hasCorrection', 'correctionCount', 'revisions', 'createdBy', 'publishedAt', 'createdAt', 'updatedAt']) &&
+        isValidAnnouncement(incoming());
+
+      allow update: if isValidId(announcementId) &&
+        isAdmin() &&
+        isValidAnnouncement(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdBy == existing().createdBy;
+
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    // 11. Withdrawals (Admin disbursements)
+    function isValidWithdrawal(data) {
+      return data.scheduleId is string && isValidId(data.scheduleId) &&
+        data.recipientUserId is string && isValidId(data.recipientUserId) &&
+        data.memberCode is string && data.memberCode.size() >= 4 && data.memberCode.size() <= 24 &&
+        data.recipientName is string && data.recipientName.size() >= 2 && data.recipientName.size() <= 100 &&
+        data.amount is int && data.amount >= 1000 && data.amount <= 1000000000 &&
+        data.ewalletSummary is string && data.ewalletSummary.size() >= 3 && data.ewalletSummary.size() <= 120 &&
+        data.disbursedBy is string && isValidId(data.disbursedBy) &&
+        data.disbursedByName is string && data.disbursedByName.size() >= 2 && data.disbursedByName.size() <= 100 &&
+        data.status in ['completed'] &&
+        data.note is string && data.note.size() <= 300 &&
+        data.disbursedAt is timestamp && data.disbursedAt <= request.time &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /withdrawals/{withdrawalId} {
+      allow get: if isValidId(withdrawalId) && (isAdmin() || (isSignedIn() && existing().recipientUserId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.recipientUserId == request.auth.uid);
+
+      allow create: if isValidId(withdrawalId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['scheduleId', 'recipientUserId', 'memberCode', 'recipientName', 'amount', 'ewalletSummary', 'disbursedBy', 'disbursedByName', 'status', 'note', 'disbursedAt', 'createdAt']) &&
+        incoming().keys().hasOnly(['scheduleId', 'recipientUserId', 'memberCode', 'recipientName', 'amount', 'ewalletSummary', 'disbursedBy', 'disbursedByName', 'status', 'note', 'disbursedAt', 'createdAt']) &&
+        isValidWithdrawal(incoming());
+
+      allow update, delete: if false;
+    }
+
+    // 12. Notifications
+    function isValidNotification(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 400 &&
+        data.category in ['deposit', 'announcement', 'withdrawal', 'system'] &&
+        data.readStatus is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isValidId(notificationId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['userId', 'title', 'message', 'category', 'readStatus', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'message', 'category', 'readStatus', 'createdAt']) &&
+        isValidNotification(incoming());
+
+      allow update: if isValidId(notificationId) &&
+        isOwner(existing().userId) &&
+        isValidNotification(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().readStatus == true &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['readStatus']);
+
+      allow delete: if false;
+    }
+
+    // 13. AuditLogs (Admin-only immutable trail)
+    function isValidAuditLog(data) {
+      return data.actorUid is string && isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 100 &&
+        data.actorRole in ['admin', 'system'] &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.targetCollection is string && data.targetCollection.size() >= 2 && data.targetCollection.size() <= 60 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 500 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(logId) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['actorUid', 'actorName', 'actorRole', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt']) &&
+        incoming().keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt']) &&
+        isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // 14. Admins (Delegated admins)
+    function isValidAdminRole(data) {
+      return data.uid is string && isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.grantedBy is string && isValidId(data.grantedBy) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /admins/{adminUid} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(adminUid) &&
+        isAdmin() &&
+        incoming().keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidAdminRole(incoming()) &&
+        incoming().uid == adminUid;
+      allow update: if false;
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+  }
+}

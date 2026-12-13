@@ -1,0 +1,296 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated user account and private identity profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "Verified Google account email" },
+        "fullName": { "type": "string", "description": "Member full legal name" },
+        "phone": { "type": "string", "description": "Member phone number" },
+        "username": { "type": "string", "description": "Unique handle" },
+        "memberCode": { "type": "string", "description": "Unique community code e.g. R6-1042" },
+        "role": { "type": "string", "enum": ["player", "admin"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
+        "profileCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "email", "fullName", "phone", "username", "memberCode", "role", "accountStatus", "profileCompleted", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Community-visible member summary without PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "displayName": { "type": "string" },
+        "username": { "type": "string" },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "memberCode", "displayName", "username", "accountStatus", "joinedAt", "updatedAt"]
+    },
+    "EwalletAccount": {
+      "title": "EwalletAccount",
+      "description": "Private e-wallet destination details owned by a Player.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ewalletType": { "type": "string", "enum": ["DANA", "GoPay", "OVO", "ShopeePay", "Lainnya"] },
+        "ewalletNumber": { "type": "string" },
+        "accountHolderName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ewalletType", "ewalletNumber", "accountHolderName", "createdAt", "updatedAt"]
+    },
+    "Deposit": {
+      "title": "Deposit",
+      "description": "Member savings deposit submission and Admin verification status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "playerName": { "type": "string" },
+        "amount": { "type": "integer" },
+        "paymentTarget": { "type": "string" },
+        "referenceNumber": { "type": "string" },
+        "paymentDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "rejected"] },
+        "hasProof": { "type": "boolean" },
+        "codeUsed": { "type": "boolean" },
+        "adminNote": { "type": "string" },
+        "verifiedBy": { "type": "string" },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "memberCode", "playerName", "amount", "paymentTarget", "referenceNumber", "paymentDate", "status", "hasProof", "codeUsed", "createdAt", "updatedAt"]
+    },
+    "DepositProof": {
+      "title": "DepositProof",
+      "description": "Compressed JPEG transfer proof image associated with a deposit.",
+      "type": "object",
+      "properties": {
+        "depositId": { "type": "string" },
+        "userId": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["depositId", "userId", "imageBase64", "mimeType", "createdAt"]
+    },
+    "SubmittedCode": {
+      "title": "SubmittedCode",
+      "description": "Six-digit participation code submitted by Player after deposit confirmation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "playerName": { "type": "string" },
+        "depositId": { "type": "string" },
+        "digits": { "type": "array" },
+        "codeDisplay": { "type": "string" },
+        "submittedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "memberCode", "playerName", "depositId", "digits", "codeDisplay", "submittedAt"]
+    },
+    "RandomHistory": {
+      "title": "RandomHistory",
+      "description": "Entertainment six-digit generator log from Admin Random Machine.",
+      "type": "object",
+      "properties": {
+        "digits": { "type": "array" },
+        "codeDisplay": { "type": "string" },
+        "generatedByUid": { "type": "string" },
+        "generatedByName": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["digits", "codeDisplay", "generatedByUid", "generatedByName", "note", "createdAt"]
+    },
+    "SavingsBalance": {
+      "title": "SavingsBalance",
+      "description": "Member verified savings total and remaining RANDOM 6 submission slots.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "totalSavings": { "type": "integer" },
+        "confirmedDepositCount": { "type": "integer" },
+        "availableCodeSlots": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "memberCode", "totalSavings", "confirmedDepositCount", "availableCodeSlots", "createdAt", "updatedAt"]
+    },
+    "ArisanSchedule": {
+      "title": "ArisanSchedule",
+      "description": "Transparent arisan turn order and recipient status.",
+      "type": "object",
+      "properties": {
+        "periodNumber": { "type": "integer" },
+        "userId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "playerName": { "type": "string" },
+        "turnOrder": { "type": "integer" },
+        "scheduledDate": { "type": "string" },
+        "payoutAmount": { "type": "integer" },
+        "hasReceived": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["scheduled", "disbursed", "skipped"] },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["periodNumber", "userId", "memberCode", "playerName", "turnOrder", "scheduledDate", "payoutAmount", "hasReceived", "status", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Official arisan announcement with transparent correction revision history.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "recipientUserId": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "payoutAmount": { "type": "integer" },
+        "announcementDate": { "type": "string" },
+        "payoutStatus": { "type": "string", "enum": ["Dijadwalkan", "Diproses", "Sudah Cair"] },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "hasCorrection": { "type": "boolean" },
+        "correctionCount": { "type": "integer" },
+        "revisions": { "type": "array" },
+        "createdBy": { "type": "string" },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "recipientUserId", "recipientName", "memberCode", "payoutAmount", "announcementDate", "payoutStatus", "notes", "status", "hasCorrection", "correctionCount", "revisions", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "Recorded arisan disbursement to a recipient member.",
+      "type": "object",
+      "properties": {
+        "scheduleId": { "type": "string" },
+        "recipientUserId": { "type": "string" },
+        "memberCode": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "amount": { "type": "integer" },
+        "ewalletSummary": { "type": "string" },
+        "disbursedBy": { "type": "string" },
+        "disbursedByName": { "type": "string" },
+        "status": { "type": "string", "enum": ["completed"] },
+        "note": { "type": "string" },
+        "disbursedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["scheduleId", "recipientUserId", "memberCode", "recipientName", "amount", "ewalletSummary", "disbursedBy", "disbursedByName", "status", "note", "disbursedAt", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification delivered to a Player.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string", "enum": ["deposit", "announcement", "withdrawal", "system"] },
+        "readStatus": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "category", "readStatus", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit trail for sensitive state transitions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string", "enum": ["admin", "system"] },
+        "action": { "type": "string" },
+        "targetCollection": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "actorRole", "action", "targetCollection", "targetId", "summary", "createdAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Explicitly delegated administrator marker document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "grantedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account profiles."
+    },
+    "/members/{userId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Community-visible non-PII member directory."
+    },
+    "/ewalletAccounts/{userId}": {
+      "schema": { "$ref": "#/entities/EwalletAccount" },
+      "description": "Private e-wallet accounts."
+    },
+    "/deposits/{depositId}": {
+      "schema": { "$ref": "#/entities/Deposit" },
+      "description": "Savings deposits pending or verified by Admin."
+    },
+    "/depositProofs/{depositId}": {
+      "schema": { "$ref": "#/entities/DepositProof" },
+      "description": "Compressed transfer proof images."
+    },
+    "/submittedCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/SubmittedCode" },
+      "description": "Player-submitted 6-digit participation codes."
+    },
+    "/randomHistory/{randomId}": {
+      "schema": { "$ref": "#/entities/RandomHistory" },
+      "description": "Admin entertainment random machine logs."
+    },
+    "/savingsBalances/{userId}": {
+      "schema": { "$ref": "#/entities/SavingsBalance" },
+      "description": "Authoritative savings balances and RANDOM 6 code slots."
+    },
+    "/arisanSchedule/{scheduleId}": {
+      "schema": { "$ref": "#/entities/ArisanSchedule" },
+      "description": "Community arisan turn schedule."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Arisan announcements with correction history."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/Withdrawal" },
+      "description": "Arisan payout disbursement records."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-scoped notifications."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin audit log."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Delegated admin access records."
+    }
+  }
+}

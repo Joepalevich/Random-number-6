@@ -1,0 +1,6 @@
+{
+  "name": "RANDOM 6",
+  "description": "Platform komunitas tabungan dan arisan digital dengan verifikasi setoran, kode 6 digit, mesin random hiburan, dan manajemen giliran transparan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
