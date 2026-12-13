@@ -30,6 +30,9 @@ private tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private fun Context.googleWebClientId(): String? =
+    getString(R.string.default_web_client_id).takeIf { it.isNotBlank() }
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -45,9 +48,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = context.googleWebClientId() ?: run {
         onUnauthenticated()
         return
     }
@@ -90,10 +91,8 @@ fun onGoogleSignInClicked(
         onAuthError("Tidak dapat membuka Google Sign-In tanpa konteks Activity")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
-        onAuthError("Konfigurasi Google Sign-In belum ditemukan (default_web_client_id)")
+    val clientId = context.googleWebClientId() ?: run {
+        onAuthError("Konfigurasi Firebase Google Sign-In belum tersedia. Tambahkan google-services.json.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
